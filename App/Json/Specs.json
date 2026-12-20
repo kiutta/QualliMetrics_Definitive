@@ -1,0 +1,62 @@
+{
+    "80x60":{
+        "Medidas":{
+            "Peso":60,
+            "Peso_Palha":20,
+            "Comp_Tapete":80,
+            "Comp_Manta": 65,
+            "Tempo_De_Absorcao":45,
+            "Tempo_De_Secagem":120},
+        "Limites":{
+            "Peso":[58,62],
+            "Comp_Tapete":[78,82],
+            "Comp_Manta": [63,67],
+            "Tempo_De_Absorcao":[40,50],
+            "Tempo_De_Secagem":[110,130]}
+    },
+    "60x60":{
+        "Medidas":{
+            "Peso":50,
+            "Peso_Palha":20,
+            "Comp_Tapete":60,
+            "Comp_Manta": 50,
+            "Tempo_De_Absorcao":45,
+            "Tempo_De_Secagem":120},
+        "Limites":{
+            "Peso":[48,52],
+            "Comp_Tapete":[58,62],
+            "Comp_Manta": [48, 52],
+            "Tempo_De_Absorcao":[40,50],
+            "Tempo_De_Secagem":[110,130]}
+    },
+    "Big":{
+        "Medidas":{
+            "Peso":90,
+            "Peso_Palha":20,
+            "Comp_Tapete":80,
+            "Comp_Manta": 70,
+            "Tempo_De_Absorcao":45,
+            "Tempo_De_Secagem":120},
+        "Limites":{
+            "Peso":[85,95],
+            "Comp_Tapete":[78,82],
+            "Comp_Manta": [68, 72],
+            "Tempo_De_Absorcao":[40,50],
+            "Tempo_De_Secagem":[110,130]}
+    },
+    "Black":{   
+        "Medidas":{
+            "Peso":60,
+            "Peso_Palha":20,
+            "Comp_Tapete":80,
+            "Comp_Manta": 65,
+            "Tempo_De_Absorcao":45,
+            "Tempo_De_Secagem":120},
+        "Limites":{
+            "Peso":[58,62],
+            "Comp_Tapete":[78,82],
+            "Comp_Manta": [63,67],
+            "Tempo_De_Absorcao":[40,50],
+            "Tempo_De_Secagem":[110,130]}
+    }
+}

@@ -1,0 +1,41 @@
+{
+    "meta_mensal": 743900.0,
+    "capacidade_M1": 90.0,
+    "capacidade_M2": 90.0,
+    "horas_planejadas_dia": 8.0,
+    "tamanho_amostra": 5,
+    "meta_semanal_0": [
+        129373.91304347826,
+        161717.3913043478,
+        205822.1343873518,
+        123493.28063241107,
+        123493.28063241107
+    ],
+    "meta_semanal": [
+        129373.91304347826,
+        153321.73913043475,
+        161927.27272727274,
+        97156.36363636363,
+        97156.36363636363
+    ],
+    "motivos_parada": [
+        "Temperatura de coleiro/Bloco",
+        "Falta de Matéria-prima",
+        "Setup",
+        "Limpeza e Organização",
+        "Falta de Energia",
+        "Compressor Desligou",
+        "Falta De Funcionários",
+        "Erro Na Troca De Material",
+        "Matéria-prima Defeituosa",
+        "Ajuste De Faca Corte Inicial",
+        "Ajuste De Faca Corte Final",
+        "Ajuste De Faca Tape",
+        "Problemas Com Qualidade",
+        "Manutenção Elétrica",
+        "Manutenção Mecânica",
+        "Outros"
+    ],
+    "ano_mes_calendario": "2026-12",
+    "versao_calculo_metas_semanais": 2
+}

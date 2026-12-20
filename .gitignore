@@ -1,0 +1,16 @@
+# Ambientes Python são específicos de cada sistema operacional.
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Dados temporários do SQLite.
+*.db-wal
+*.db-shm
+
+# Segredos locais do Streamlit.
+.streamlit/secrets.toml
+
+# Relatórios gerados durante execução/testes; manter o diretório.
+App/Reports/*
+!App/Reports/.gitkeep

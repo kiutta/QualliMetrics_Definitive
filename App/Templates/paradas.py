@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from App.Services.Service_database.production_repository import ProductionRepository
 
 
 class Paradas:
@@ -15,6 +16,7 @@ class Paradas:
             / "Database"
             / "quallimetrics.db"
         )
+        self.repository = ProductionRepository(self.database_path)
 
         inicio_mes = date.today().replace(day=1)
         hoje = date.today()
@@ -161,42 +163,7 @@ class Paradas:
                 )
 
     def consultar_paradas(self, data_inicio, data_fim, maquina):
-        query = """
-            SELECT
-                Data,
-                Hora_Inicio,
-                Hora_Termino,
-                Maquina,
-                Motivo,
-                Duracao_Minutos
-            FROM Paradas_Maquinas
-            WHERE date(Data) BETWEEN date(?) AND date(?)
-        """
-        parameters: list[object] = [
-            data_inicio.isoformat(),
-            data_fim.isoformat(),
-        ]
-
-        if maquina != "Ambas":
-            query += " AND Maquina = ?"
-            parameters.append(maquina)
-
-        query += " ORDER BY date(Data), Hora_Inicio"
-
-        with sqlite3.connect(self.database_path) as connection:
-            rows = connection.execute(query, parameters).fetchall()
-
-        return [
-            [
-                str(row[0]),
-                str(row[1]),
-                str(row[2]),
-                str(row[3]),
-                str(row[4]),
-                float(row[5]),
-            ]
-            for row in rows
-        ]
+        return self.repository.consultar_paradas(data_inicio, data_fim, maquina)
 
     def indicadores_maquina(self, maquina, ocorrencias):
         ocorrencias_maquina = [

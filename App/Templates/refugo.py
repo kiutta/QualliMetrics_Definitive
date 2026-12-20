@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from App.Services.Service_database.production_repository import ProductionRepository
 
 
 class Refugo:
@@ -16,6 +17,7 @@ class Refugo:
             / "Database"
             / "quallimetrics.db"
         )
+        self.repository = ProductionRepository(self.database_path)
 
         corte_total, palha_total = self.totais_mes()
         corte_unidades, palha_unidades = self.unidades_mes_por_tipo()
@@ -129,20 +131,7 @@ class Refugo:
 
     def totais_mes(self):
         inicio, fim = self.periodo_mes()
-
-        with sqlite3.connect(self.database_path) as connection:
-            row = connection.execute(
-                """
-                SELECT
-                    COALESCE(SUM(Refugo_Corte), 0),
-                    COALESCE(SUM(Refugo_Palha), 0)
-                FROM Producao
-                WHERE date(Data) BETWEEN date(?) AND date(?)
-                """,
-                (inicio.isoformat(), fim.isoformat()),
-            ).fetchone()
-
-        return float(row[0] if row else 0), float(row[1] if row else 0)
+        return self.repository.totais_refugo(inicio, fim)
 
     def totais_por_maquina(self):
         inicio, fim = self.periodo_mes()
@@ -150,18 +139,7 @@ class Refugo:
         corte = {"M1": 0.0, "M2": 0.0}
         palha = {"M1": 0.0, "M2": 0.0}
 
-        with sqlite3.connect(self.database_path) as connection:
-            rows = connection.execute(
-                """
-                SELECT Maquina,
-                       COALESCE(SUM(Refugo_Corte), 0),
-                       COALESCE(SUM(Refugo_Palha), 0)
-                FROM Producao
-                WHERE date(Data) BETWEEN date(?) AND date(?)
-                GROUP BY Maquina
-                """,
-                (inicio.isoformat(), fim.isoformat()),
-            ).fetchall()
+        rows = self.repository.refugo_por_maquina(inicio, fim)
 
         for maquina, corte_maquina, palha_maquina in rows:
             corte[maquina] = float(corte_maquina)
@@ -181,18 +159,7 @@ class Refugo:
         corte_unidades = 0.0
         palha_unidades = 0.0
 
-        with sqlite3.connect(self.database_path) as connection:
-            rows = connection.execute(
-                """
-                SELECT Produto,
-                       COALESCE(SUM(Refugo_Corte), 0),
-                       COALESCE(SUM(Refugo_Palha), 0)
-                FROM Producao
-                WHERE date(Data) BETWEEN date(?) AND date(?)
-                GROUP BY Produto
-                """,
-                (inicio.isoformat(), fim.isoformat()),
-            ).fetchall()
+        rows = self.repository.refugo_por_produto(inicio, fim)
 
         for produto, corte_kg, palha_kg in rows:
             especificacao = specs.get(str(produto), {})
@@ -214,18 +181,7 @@ class Refugo:
         corte = {"M1": 0.0, "M2": 0.0}
         palha = {"M1": 0.0, "M2": 0.0}
 
-        with sqlite3.connect(self.database_path) as connection:
-            rows = connection.execute(
-                """
-                SELECT Maquina, Produto,
-                       COALESCE(SUM(Refugo_Corte), 0),
-                       COALESCE(SUM(Refugo_Palha), 0)
-                FROM Producao
-                WHERE date(Data) BETWEEN date(?) AND date(?)
-                GROUP BY Maquina, Produto
-                """,
-                (inicio.isoformat(), fim.isoformat()),
-            ).fetchall()
+        rows = self.repository.refugo_por_maquina_produto(inicio, fim)
 
         for maquina, produto, corte_kg, palha_kg in rows:
             if maquina not in corte:
@@ -245,19 +201,7 @@ class Refugo:
     def dados_diarios_mes(self):
         inicio, fim = self.periodo_mes()
 
-        with sqlite3.connect(self.database_path) as connection:
-            rows = connection.execute(
-                """
-                SELECT date(Data),
-                       COALESCE(SUM(Refugo_Corte), 0),
-                       COALESCE(SUM(Refugo_Palha), 0)
-                FROM Producao
-                WHERE date(Data) BETWEEN date(?) AND date(?)
-                GROUP BY date(Data)
-                ORDER BY date(Data)
-                """,
-                (inicio.isoformat(), fim.isoformat()),
-            ).fetchall()
+        rows = self.repository.refugo_por_dia(inicio, fim)
 
         perdas_por_dia = {
             date.fromisoformat(str(data)): (float(corte), float(palha))

@@ -1,22 +1,16 @@
 from datetime import date, timedelta
 import json
-import math
-import sqlite3
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from App.Services.Services_qualidade.cep_service import CONSTANTE_D2, calcular_histograma, calcular_indices_capacidade, calcular_indicadores_capacidade, calcular_ppm_maquina, preparar_distribuicao_capacidade
+from App.Services.Services_qualidade.cep_repository import CepRepository
 
 
 class Capacidade:
     MAQUINAS = ("M1", "M2")
-    CONSTANTE_D2 = {
-        2: 1.128, 3: 1.693, 4: 2.059, 5: 2.326, 6: 2.534,
-        7: 2.704, 8: 2.847, 9: 2.970, 10: 3.078, 11: 3.173,
-        12: 3.258, 13: 3.336, 14: 3.407, 15: 3.472, 16: 3.532,
-        17: 3.588, 18: 3.640, 19: 3.689, 20: 3.735, 21: 3.778,
-        22: 3.819, 23: 3.858, 24: 3.895, 25: 3.931,
-    }
+    CONSTANTE_D2 = CONSTANTE_D2
     CARACTERISTICAS_CEP = (
         ("Peso", "Peso", "Peso"),
         (
@@ -44,6 +38,7 @@ class Capacidade:
     def __init__(self):
         self.app_path = Path(__file__).resolve().parents[1]
         self.database_path = self.app_path / "Database" / "quallimetrics.db"
+        self.repository = CepRepository(self.database_path)
         self.config = self.carregar_json("Config.json")
         self.specs = self.carregar_json("Specs.json")
         self.renderizar()
@@ -103,177 +98,21 @@ class Capacidade:
             self.renderizar_capacidade_tapete(dados_cep)
 
     def consultar_dados(self, data_inicio, data_fim):
-        with sqlite3.connect(self.database_path) as connection:
-            producao = connection.execute(
-                """
-                SELECT date(Data), Maquina, Produto,
-                       COALESCE(SUM(Producao), 0),
-                       COALESCE(SUM(Refugo_Corte), 0),
-                       COALESCE(SUM(Refugo_Palha), 0),
-                       COALESCE(SUM(Refugo_Dia), 0)
-                FROM Producao
-                WHERE date(Data) BETWEEN date(?) AND date(?)
-                GROUP BY date(Data), Maquina, Produto
-                ORDER BY date(Data), Maquina, Produto
-                """,
-                (data_inicio.isoformat(), data_fim.isoformat()),
-            ).fetchall()
-            paradas = connection.execute(
-                """
-                SELECT date(Data), Maquina, COALESCE(SUM(Duracao_Minutos), 0)
-                FROM Paradas_Maquinas
-                WHERE date(Data) BETWEEN date(?) AND date(?)
-                GROUP BY date(Data), Maquina
-                ORDER BY date(Data), Maquina
-                """,
-                (data_inicio.isoformat(), data_fim.isoformat()),
-            ).fetchall()
-
-        return producao, paradas
+        return self.repository.consultar_producao_e_paradas(data_inicio, data_fim)
 
     def consultar_cep(self, data_inicio, data_fim):
-        produtos = list(self.specs)
-        placeholders = ", ".join("?" for _ in produtos)
-        with sqlite3.connect(self.database_path) as connection:
-            return connection.execute(
-                f"""
-                  SELECT date(Data), Maquina, Produto,
-                       Peso, Comprimento_Tapete, Comprimento_Manta,
-                       Tempo_De_Absorcao, Tempo_De_Secagem,
-                       Amplitude_Peso, Amplitude_Comprimento_Tapete,
-                       Amplitude_Comprimento_Manta, Amplitude_Tempo_De_Absorcao,
-                       Amplitude_Tempo_De_Secagem
-                FROM CEP
-                WHERE date(Data) BETWEEN date(?) AND date(?)
-                  AND Produto IN ({placeholders})
-                ORDER BY date(Data), id
-                """,
-                [data_inicio.isoformat(), data_fim.isoformat(), *produtos],
-            ).fetchall()
+        return self.repository.consultar_cep_periodo(list(self.specs), data_inicio, data_fim)
 
     def calcular_ppm_maquina(self, maquina, dados_cep):
-        registros_por_produto = {produto: [] for produto in self.specs}
-        for registro in dados_cep:
-            _, maquina_registro, produto = registro[:3]
-            if maquina_registro == maquina and produto in registros_por_produto:
-                registros_por_produto[produto].append(registro)
-
-        conformidade_ponderada = 0.0
-        total_registros = 0
-        for produto, registros in registros_por_produto.items():
-            quantidade_registros = len(registros)
-            if not quantidade_registros:
-                continue
-
-            proporcoes_caracteristicas = []
-            limites_produto = self.specs[produto]["Limites"]
-            for indice, (_titulo, _coluna, chave_specs) in enumerate(self.CARACTERISTICAS_CEP):
-                limite_inferior, limite_superior = map(
-                    float,
-                    limites_produto[chave_specs],
-                )
-                quantidade_conforme = sum(
-                    1
-                    for registro in registros
-                    if registro[indice + 3] is not None
-                    and limite_inferior
-                    <= float(registro[indice + 3])
-                    <= limite_superior
-                )
-                proporcoes_caracteristicas.append(
-                    quantidade_conforme / quantidade_registros
-                )
-
-            conformidade_conjunta = math.prod(proporcoes_caracteristicas)
-            conformidade_ponderada += conformidade_conjunta * quantidade_registros
-            total_registros += quantidade_registros
-
-        if total_registros == 0:
-            return None, 0
-
-        ppm = (1 - conformidade_ponderada / total_registros) * 1_000_000
-        return max(ppm, 0.0), total_registros
+        return calcular_ppm_maquina(maquina, dados_cep, self.specs, self.CARACTERISTICAS_CEP)
 
     def dias_uteis_periodo(self, data_inicio, data_fim):
-        with sqlite3.connect(self.database_path) as connection:
-            rows = connection.execute(
-                """
-                SELECT date(Data), Util
-                FROM Calendario
-                WHERE date(Data) BETWEEN date(?) AND date(?)
-                """,
-                (data_inicio.isoformat(), data_fim.isoformat()),
-            ).fetchall()
-
-        calendario = {date.fromisoformat(row[0]): bool(row[1]) for row in rows}
-        dias = []
-        dia = data_inicio
-        while dia <= data_fim:
-            util = calendario.get(dia, dia.weekday() < 5)
-            if util:
-                dias.append(dia)
-            dia += timedelta(days=1)
-        return dias
+        return self.repository.dias_uteis_periodo(data_inicio, data_fim)
 
     def calcular_indicadores(self, maquina, dados_producao, dados_paradas, dias_uteis):
-        producao_total = 0
-        pecas_refugadas = 0.0
-        producao_diaria = {}
-        velocidade_ideal = float(self.config.get(f"capacidade_{maquina}", 0))
-
-        for data, maquina_registro, produto, quantidade, refugo_corte, refugo_palha, refugo_dia in dados_producao:
-            if maquina_registro != maquina:
-                continue
-
-            quantidade = int(quantidade or 0)
-            producao_total += quantidade
-            data_registro = date.fromisoformat(data)
-            producao_diaria[data_registro] = producao_diaria.get(data_registro, 0) + quantidade
-
-            medidas = self.specs.get(str(produto), {}).get("Medidas", {})
-            peso_produto_kg = float(medidas.get("Peso", 0)) / 1000
-            peso_palha_kg = float(medidas.get("Peso_Palha", 0)) / 1000
-            if peso_produto_kg > 0:
-                pecas_refugadas += float(refugo_corte or 0) / peso_produto_kg
-            if peso_palha_kg > 0:
-                pecas_refugadas += float(refugo_palha or 0) / peso_palha_kg
-            pecas_refugadas += int(refugo_dia or 0)
-
-        minutos_planejados = (
-            len(dias_uteis) * float(self.config.get("horas_planejadas_dia", 0)) * 60
+        return calcular_indicadores_capacidade(
+            maquina, dados_producao, dados_paradas, dias_uteis, self.config, self.specs
         )
-        minutos_parados = sum(
-            float(duracao or 0)
-            for _, maquina_parada, duracao in dados_paradas
-            if maquina_parada == maquina
-        )
-        minutos_operacionais = max(minutos_planejados - minutos_parados, 0.0)
-        disponibilidade = (
-            minutos_operacionais / minutos_planejados
-            if minutos_planejados > 0
-            else 0.0
-        )
-        capacidade_operacional = velocidade_ideal * minutos_operacionais
-        desempenho = (
-            min(producao_total / capacidade_operacional, 1.0)
-            if capacidade_operacional > 0
-            else 0.0
-        )
-        quantidade_boas = max(producao_total - pecas_refugadas, 0.0)
-        qualidade = quantidade_boas / producao_total if producao_total > 0 else 0.0
-        oee = disponibilidade * desempenho * qualidade
-
-        return {
-            "producao": producao_total,
-            "pecas_refugadas": pecas_refugadas,
-            "minutos_parados": minutos_parados,
-            "disponibilidade": disponibilidade,
-            "desempenho": desempenho,
-            "qualidade": qualidade,
-            "oee": oee,
-            "velocidade_ideal": velocidade_ideal,
-            "producao_diaria": producao_diaria,
-        }
 
     def renderizar_visao_geral(self, indicadores):
         coluna_m1, coluna_m2 = st.columns(2)
@@ -356,28 +195,15 @@ class Capacidade:
             return
 
         inferior, superior = map(float, self.specs[produto]["Limites"][chave_specs])
-        media = sum(valores) / len(valores)
-        desvio_total = math.sqrt(
-            sum((valor - media) ** 2 for valor in valores) / (len(valores) - 1)
-        )
         indice_amplitude = indice_caracteristica + 8
         amplitudes = [
             float(registro[indice_amplitude]) for registro in registros
             if registro[indice_amplitude] is not None
         ]
         tamanho_amostra = int(self.config.get("tamanho_amostra", 5))
-        d2 = self.CONSTANTE_D2.get(tamanho_amostra)
-        rbarra = sum(amplitudes) / len(amplitudes) if amplitudes else None
-        desvio_intragrupo = rbarra / d2 if rbarra is not None and d2 else None
-
-        def cp(desvio):
-            return (superior - inferior) / (6 * desvio) if desvio and desvio > 0 else None
-
-        def cpk(desvio):
-            return min(superior - media, media - inferior) / (3 * desvio) if desvio and desvio > 0 else None
-
-        cp_valor, cpk_valor = cp(desvio_intragrupo), cpk(desvio_intragrupo)
-        pp_valor, ppk_valor = cp(desvio_total), cpk(desvio_total)
+        indices = calcular_indices_capacidade(valores, amplitudes, inferior, superior, tamanho_amostra)
+        cp_valor, cpk_valor = indices["cp"], indices["cpk"]
+        pp_valor, ppk_valor = indices["pp"], indices["ppk"]
         formatado = lambda valor: "—" if valor is None else f"{valor:.3f}"
         colunas = st.columns(4)
         for coluna, rotulo, valor, detalhe in (
@@ -418,72 +244,27 @@ class Capacidade:
         limites = self.specs[produto]["Limites"]
         limite_inferior, limite_superior = map(float, limites[chave_specs])
         alvo = float(medidas[chave_specs])
-        quantidade = len(valores)
-        media = sum(valores) / quantidade
-        desvio = (
-            math.sqrt(sum((valor - media) ** 2 for valor in valores) / (quantidade - 1))
-            if quantidade > 1
-            else 0.0
+        distribuicao = preparar_distribuicao_capacidade(
+            valores, limite_inferior, limite_superior, alvo
         )
-
-        histograma = self.calcular_histograma(valores)
-        dominio_minimo = min(valores[0], limite_inferior, alvo)
-        dominio_maximo = max(valores[-1], limite_superior, alvo)
-        curva_normal = pd.DataFrame(columns=["Valor", "Frequência estimada"])
-        if desvio > 0:
-            largura_intervalo = 0.1
-            pontos_curva = [
-                dominio_minimo
-                + (dominio_maximo - dominio_minimo) * indice / 199
-                for indice in range(200)
-            ]
-            curva_normal = pd.DataFrame(
-                {
-                    "Valor": pontos_curva,
-                    "Frequência estimada": [
-                        quantidade
-                        * largura_intervalo
-                        * math.exp(-0.5 * ((valor - media) / desvio) ** 2)
-                        / (desvio * math.sqrt(2 * math.pi))
-                        for valor in pontos_curva
-                    ],
-                }
-            )
-
-        margem = (dominio_maximo - dominio_minimo) * 0.05
-        if margem == 0:
-            margem = 0.5
-        dominio_grafico = [dominio_minimo - margem, dominio_maximo + margem]
-        primeiro_quartil = float(pd.Series(valores).quantile(0.25))
-        terceiro_quartil = float(pd.Series(valores).quantile(0.75))
-        amplitude_interquartilica = terceiro_quartil - primeiro_quartil
-        limite_bigode_inferior = primeiro_quartil - 1.5 * amplitude_interquartilica
-        limite_bigode_superior = terceiro_quartil + 1.5 * amplitude_interquartilica
-        observacoes_df = pd.DataFrame(
-            [
-                {
-                    "Grupo": "Medições CEP",
-                    "Valor": valor,
-                    "Classificação": (
-                        "Outlier"
-                        if valor < limite_bigode_inferior or valor > limite_bigode_superior
-                        else "Dentro dos limites dos bigodes"
-                    ),
-                }
-                for indice, valor in enumerate(valores)
-            ]
-        )
+        quantidade = distribuicao["quantidade"]
+        media = distribuicao["media"]
+        desvio = distribuicao["desvio"]
+        histograma = distribuicao["histograma"]
+        dominio_grafico = distribuicao["dominio"]
+        curva_normal = pd.DataFrame(distribuicao["curva"], columns=["Valor", "Frequência estimada"])
+        observacoes_df = pd.DataFrame(distribuicao["observacoes"])
         extremos_bigodes = pd.DataFrame(
             [
                 {
                     "Grupo": "Medições CEP",
                     "Extremo": "Mínimo do bigode",
-                    "Valor": min(valor for valor in valores if valor >= limite_bigode_inferior),
+                    "Valor": distribuicao["extremos_bigodes"][0],
                 },
                 {
                     "Grupo": "Medições CEP",
                     "Extremo": "Máximo do bigode",
-                    "Valor": max(valor for valor in valores if valor <= limite_bigode_superior),
+                    "Valor": distribuicao["extremos_bigodes"][1],
                 },
             ]
         )
@@ -679,14 +460,7 @@ class Capacidade:
     @staticmethod
     def calcular_histograma(valores):
         """Conta quantas vezes cada valor medido aparece no CEP."""
-        return (
-            pd.Series(valores, dtype="float64")
-            .value_counts()
-            .sort_index()
-            .rename_axis("Peso")
-            .rename("Ocorrências")
-            .reset_index()
-        )
+        return calcular_histograma(valores)
 
 
 Capacidade()

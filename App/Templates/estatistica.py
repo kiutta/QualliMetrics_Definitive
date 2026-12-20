@@ -1,10 +1,13 @@
 from datetime import date
 import json
-import sqlite3
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from App.Services.Services_qualidade.cep_service import CONSTANTES_CEP
+from App.Services.Services_qualidade.cep_repository import CepRepository
+from App.Services.Services_qualidade.Constructor import Constructor as CepConstructor
+from App.Services.Services_qualidade.cep_service import calcular_cusum, dados_grafico_rbarra, limites_grafico_xbarra
 
 
 class Estatistica:
@@ -35,21 +38,12 @@ class Estatistica:
             "Tempo_De_Secagem",
         ),
     ]
-    CONSTANTES_CEP = {
-        2: {"A2": 1.880, "D3": 0.000, "D4": 3.267, "d2": 1.128},
-        3: {"A2": 1.023, "D3": 0.000, "D4": 2.574, "d2": 1.693},
-        4: {"A2": 0.729, "D3": 0.000, "D4": 2.282, "d2": 2.059},
-        5: {"A2": 0.577, "D3": 0.000, "D4": 2.114, "d2": 2.326},
-        6: {"A2": 0.483, "D3": 0.000, "D4": 2.004, "d2": 2.534},
-        7: {"A2": 0.419, "D3": 0.076, "D4": 1.924, "d2": 2.704},
-        8: {"A2": 0.373, "D3": 0.136, "D4": 1.864, "d2": 2.847},
-        9: {"A2": 0.337, "D3": 0.184, "D4": 1.816, "d2": 2.970},
-        10: {"A2": 0.308, "D3": 0.223, "D4": 1.777, "d2": 3.078},
-    }
+    CONSTANTES_CEP = CONSTANTES_CEP
 
     def __init__(self):
         self.app_path = Path(__file__).resolve().parents[1]
         self.database_path = self.app_path / "Database" / "quallimetrics.db"
+        self.repository = CepRepository(self.database_path)
         self.specs = self.carregar_json("Specs.json")
         self.config = self.carregar_json("Config.json")
         self.tamanho_amostra = int(self.config.get("tamanho_amostra", 5))
@@ -64,53 +58,10 @@ class Estatistica:
             return json.load(arquivo)
 
     def opcoes_filtros(self):
-        with sqlite3.connect(self.database_path) as connection:
-            maquinas = [
-                row[0]
-                for row in connection.execute(
-                    "SELECT DISTINCT Maquina FROM CEP WHERE Maquina IS NOT NULL ORDER BY Maquina"
-                ).fetchall()
-            ]
-            produtos = [
-                row[0]
-                for row in connection.execute(
-                    "SELECT DISTINCT Produto FROM CEP WHERE Produto IS NOT NULL ORDER BY Produto"
-                ).fetchall()
-            ]
-
-        maquinas = maquinas or ["M1", "M2"]
-        produtos_disponiveis = [produto for produto in self.specs if produto in produtos]
-        produtos = produtos_disponiveis or list(self.specs)
-        return maquinas, produtos
+        return self.repository.opcoes_filtros(self.specs)
 
     def consultar_amostras(self, maquina, produtos, data_inicio, data_fim):
-        if not produtos:
-            return pd.DataFrame()
-
-        colunas = [
-            "id",
-            "Data",
-            "Maquina",
-            "Produto",
-            *[
-                coluna
-                for _, valor, amplitude, _ in self.CARACTERISTICAS
-                for coluna in (valor, amplitude)
-            ],
-        ]
-        placeholders = ", ".join("?" for _ in produtos)
-        consulta = f"""
-            SELECT {", ".join(colunas)}
-            FROM CEP
-            WHERE Maquina = ?
-              AND Produto IN ({placeholders})
-              AND date(Data) BETWEEN date(?) AND date(?)
-            ORDER BY date(Data), id
-        """
-        parametros = [maquina, *produtos, data_inicio.isoformat(), data_fim.isoformat()]
-
-        with sqlite3.connect(self.database_path) as connection:
-            return pd.read_sql_query(consulta, connection, params=parametros)
+        return self.repository.consultar_amostras(maquina, produtos, data_inicio, data_fim)
 
     def renderizar(self):
         inicio_mes = date.today().replace(day=1)
@@ -275,23 +226,7 @@ class Estatistica:
         limites_y=None,
         mostrar_legenda=True,
     ):
-        eixo_vertical = {"type": "value", "name": eixo_y}
-        if limites_y is not None:
-            eixo_vertical["min"], eixo_vertical["max"] = limites_y
-
-        st.echarts_chart(
-            {
-                "legend": {"type": "scroll"} if mostrar_legenda else {"show": False},
-                "tooltip": {"trigger": "axis"},
-                "dataset": {"source": df},
-                "xAxis": {"type": "category", "name": "Amostra"},
-                "yAxis": eixo_vertical,
-                "dataZoom": [{"type": "inside"}],
-                "series": series,
-            },
-            alt=alt,
-            height=330,
-        )
+        CepConstructor.renderizar_linhas(df, series, alt, eixo_y, limites_y, mostrar_legenda)
 
     def grafico_xbarra(
         self,
@@ -304,19 +239,10 @@ class Estatistica:
         tamanho_amostra,
         titulo,
     ):
-        sigma = amplitude_media / constante_d2 if constante_d2 else 0.0
-        erro_padrao = sigma / (tamanho_amostra ** 0.5)
-        limite_superior = media_geral + 3 * erro_padrao
-        limite_inferior = media_geral - 3 * erro_padrao
-        menor_valor = min(
-            float(dados[coluna_valor].min()), limite_inferior, alvo
+        limites = limites_grafico_xbarra(
+            dados, coluna_valor, media_geral, amplitude_media, alvo, constante_d2, tamanho_amostra
         )
-        maior_valor = max(
-            float(dados[coluna_valor].max()), limite_superior, alvo
-        )
-        margem = (maior_valor - menor_valor) * 0.12
-        if margem == 0:
-            margem = max(abs(media_geral) * 0.01, 0.1)
+        limite_superior, limite_inferior = limites["superior"], limites["inferior"]
         grafico = pd.DataFrame(
             {
                 "Amostra": dados["Amostra"],
@@ -383,7 +309,7 @@ class Estatistica:
             ],
             f"Médias de {titulo} com limites de controle e alvo.",
             titulo,
-            (menor_valor - margem, maior_valor + margem),
+            limites["dominio"],
             mostrar_legenda=False,
         )
 
@@ -396,8 +322,8 @@ class Estatistica:
         constante_d4,
         titulo,
     ):
-        limite_superior = constante_d4 * amplitude_media
-        limite_inferior = constante_d3 * amplitude_media
+        limites = dados_grafico_rbarra(amplitude_media, constante_d3, constante_d4)
+        limite_superior, limite_inferior = limites["superior"], limites["inferior"]
         grafico = pd.DataFrame(
             {
                 "Amostra": dados["Amostra"],
@@ -446,37 +372,20 @@ class Estatistica:
             st.info("Sem amplitudes registradas para estimar a variação do processo.")
             return
 
-        amplitude_media = float(dados_amplitude[coluna_amplitude].mean())
-        sigma = amplitude_media / constante_d2 if constante_d2 else 0.0
-        if sigma <= 0:
+        resultado = calcular_cusum(
+            dados[coluna_valor].tolist(), dados_amplitude[coluna_amplitude].tolist(), referencia, constante_d2
+        )
+        if resultado is None:
             st.info("A variação estimada é zero; não é possível calcular o CUSUM.")
             return
-
-        k = 0.5 * sigma
-        limite_cusum = 4 * sigma
-        cusum_positivo = 0.0
-        cusum_negativo = 0.0
-        valores_positivos = []
-        valores_negativos = []
-        for valor in dados[coluna_valor]:
-            valor = float(valor)
-            cusum_positivo = max(0.0, cusum_positivo + valor - referencia - k)
-            cusum_negativo = max(0.0, cusum_negativo + referencia - k - valor)
-            valores_positivos.append(cusum_positivo)
-            valores_negativos.append(cusum_negativo)
-
-        limite_y = max(
-            limite_cusum,
-            max(valores_positivos, default=0.0),
-            max(valores_negativos, default=0.0),
-        )
-        margem_y = limite_y * 0.1 if limite_y > 0 else 1.0
+        amplitude_media = resultado["amplitude_media"]
+        sigma, k, limite_cusum = resultado["sigma"], resultado["k"], resultado["limite"]
 
         grafico = pd.DataFrame(
             {
                 "Amostra": dados["Amostra"],
-                "CUSUM positivo": valores_positivos,
-                "CUSUM negativo": valores_negativos,
+                "CUSUM positivo": resultado["positivos"],
+                "CUSUM negativo": resultado["negativos"],
                 "Limite de decisão": limite_cusum,
             }
         )
@@ -507,7 +416,7 @@ class Estatistica:
             ],
             f"CUSUM de {titulo} em relação ao centro do processo.",
             "CUSUM acumulado",
-            (0.0, limite_y + margem_y),
+            (0.0, resultado["limite_y"]),
         )
         st.caption(
             f"Referência = centro ({referencia:.3f}) · σ = R̄/d₂ = {sigma:.3f} "

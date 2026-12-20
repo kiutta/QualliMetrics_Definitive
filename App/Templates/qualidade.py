@@ -5,6 +5,8 @@ import sqlite3
 from pathlib import Path
 
 import streamlit as st
+from App.Services.Services_qualidade.cep_service import calcular_metricas_caracteristica, calcular_proporcoes_qualidade
+from App.Services.Services_qualidade.cep_repository import CepRepository
 
 
 class Qualidade:
@@ -37,6 +39,9 @@ class Qualidade:
     ]
 
     def __init__(self):
+        self.app_path = Path(__file__).resolve().parents[1]
+        self.database_path = self.app_path / "Database" / "quallimetrics.db"
+        self.repository = CepRepository(self.database_path)
         st.title("Qualidade")
 
         inicio_mes = date.today().replace(day=1)
@@ -135,34 +140,7 @@ class Qualidade:
             return json.load(specs_file)
 
     def consultar_amostras(self, maquina, produto, data_inicio, data_fim):
-        database_path = (
-            Path(__file__).resolve().parents[1]
-            / "Database"
-            / "quallimetrics.db"
-        )
-
-        with sqlite3.connect(database_path) as connection:
-            rows = connection.execute(
-                """
-                SELECT Peso,
-                       Comprimento_Tapete,
-                       Comprimento_Manta,
-                       Tempo_De_Absorcao,
-                       Tempo_De_Secagem,
-                       Amplitude_Peso,
-                       Amplitude_Comprimento_Tapete,
-                       Amplitude_Comprimento_Manta,
-                       Amplitude_Tempo_De_Absorcao,
-                       Amplitude_Tempo_De_Secagem
-                FROM CEP
-                WHERE Maquina = ?
-                  AND Produto = ?
-                  AND date(Data) BETWEEN date(?) AND date(?)
-                """,
-                (maquina, produto, data_inicio.isoformat(), data_fim.isoformat()),
-            ).fetchall()
-
-        return rows
+        return self.repository.consultar_amostras_produto(maquina, produto, data_inicio, data_fim)
 
     def qualidade_maquina(self, maquina, produtos, data_inicio, data_fim):
         specs = self.carregar_specs()
@@ -225,31 +203,14 @@ class Qualidade:
                         limite_inferior = float(limites[chave_specs][0])
                         limite_superior = float(limites[chave_specs][1])
 
-                        media = sum(valores) / len(valores) if valores else 0.0
-                        rms = (
-                            (sum((valor - alvo) ** 2 for valor in valores) / len(valores)) ** 0.5
-                            if valores
-                            else 0.0
+                        metricas = calcular_metricas_caracteristica(
+                            valores, amplitudes, alvo, limite_inferior, limite_superior
                         )
-                        amplitude_media = (
-                            sum(amplitudes) / len(amplitudes)
-                            if amplitudes
-                            else 0.0
-                        )
-                        dentro_limites = (
-                            sum(
-                                1
-                                for valor in valores
-                                if limite_inferior <= valor <= limite_superior
-                            ) / len(valores)
-                            if valores
-                            else 0.0
-                        )
-                        coeficiente_variacao = (
-                            rms / media
-                            if media != 0
-                            else 0.0
-                        )
+                        media = metricas["media"]
+                        rms = metricas["rms"]
+                        amplitude_media = metricas["amplitude_media"]
+                        dentro_limites = metricas["dentro_limites"]
+                        coeficiente_variacao = metricas["coeficiente_variacao"]
 
                         coluna_esquerda, coluna_direita = st.columns(2)
 
@@ -274,37 +235,7 @@ class Qualidade:
                                 st.metric("Limite inferior", f"{limite_inferior:.2f}")
 
     def proporcoes_por_caracteristica(self, amostras, especificacoes):
-        indices_coluna = {
-            "Peso": 0,
-            "Comprimento_Tapete": 1,
-            "Comprimento_Manta": 2,
-            "Tempo_De_Absorcao": 3,
-            "Tempo_De_Secagem": 4,
-        }
-        proporcoes = {}
-
-        for titulo, coluna, _coluna_amplitude, chave_specs in self.CARACTERISTICAS:
-            indice = indices_coluna[coluna]
-            limite_inferior, limite_superior = map(
-                float,
-                especificacoes["Limites"][chave_specs],
-            )
-            valores = [
-                float(amostra[indice])
-                for amostra in amostras
-                if amostra[indice] is not None
-            ]
-            proporcoes[titulo] = (
-                sum(
-                    limite_inferior <= valor <= limite_superior
-                    for valor in valores
-                )
-                / len(valores)
-                if valores
-                else None
-            )
-
-        return proporcoes
+        return calcular_proporcoes_qualidade(amostras, especificacoes, self.CARACTERISTICAS)
 
 
 Qualidade()

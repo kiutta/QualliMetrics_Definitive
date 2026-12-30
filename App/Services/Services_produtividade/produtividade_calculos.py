@@ -3,6 +3,63 @@ from sqlite3 import Connection
 
 
 class ProdutividadeCalculos:
+    # Cada combinação representa uma meta independente de produto e pacote.
+    CATEGORIAS_PRODUTO = (
+        ("Black", "C/30"),
+        ("Big", "C/30"),
+        ("80x60", "C/7"),
+        ("80x60", "C/30"),
+        ("60x60", "C/7"),
+        ("60x60", "C/30"),
+    )
+
+    @staticmethod
+    def producao_por_semanas_categoria(connection, semanas, produto, tipo_pacote):
+        producoes = []
+        for semana in semanas:
+            inicio = min(dia["data"] for dia in semana)
+            fim = max(dia["data"] for dia in semana)
+            row = connection.execute(
+                """SELECT COALESCE(SUM(Producao), 0) FROM Producao
+                   WHERE date(Data) BETWEEN date(?) AND date(?)
+                   AND Produto = ? AND Tipo_Pacote = ?""",
+                (inicio.isoformat(), fim.isoformat(), produto, tipo_pacote),
+            ).fetchone()
+            producoes.append(int(row[0] if row else 0))
+        return producoes
+
+    @staticmethod
+    def dados_grafico_categorias(connection, data_inicio, data_fim, dias_uteis, metas_mensais):
+        chaves = [f"{produto}|{pacote}" for produto, pacote in ProdutividadeCalculos.CATEGORIAS_PRODUTO]
+        acumulados = {chave: 0.0 for chave in chaves}
+        metas_acumuladas = {chave: 0.0 for chave in chaves}
+        por_dia = {}
+        rows = connection.execute(
+            """SELECT date(Data), Produto, Tipo_Pacote, COALESCE(SUM(Producao), 0)
+               FROM Producao WHERE date(Data) BETWEEN date(?) AND date(?)
+               GROUP BY date(Data), Produto, Tipo_Pacote""",
+            (data_inicio.isoformat(), data_fim.isoformat()),
+        ).fetchall()
+        for data_sql, produto, pacote, quantidade in rows:
+            chave = f"{produto}|{pacote}"
+            if chave in acumulados:
+                por_dia[(str(data_sql), chave)] = (
+                    por_dia.get((str(data_sql), chave), 0.0) + float(quantidade or 0)
+                )
+        resultado = {}
+        total_dias_uteis = len(dias_uteis)
+        data_atual = data_inicio
+        while data_atual <= data_fim:
+            dia = data_atual.strftime("%d/%m")
+            for chave in chaves:
+                acumulados[chave] += por_dia.get((data_atual.isoformat(), chave), 0.0)
+                if data_atual in dias_uteis and total_dias_uteis:
+                    metas_acumuladas[chave] += float(metas_mensais.get(chave, 0.0)) / total_dias_uteis
+                resultado.setdefault(dia, {})[f"Produção {chave}"] = acumulados[chave]
+                resultado[dia][f"Meta {chave}"] = metas_acumuladas[chave]
+            data_atual += __import__("datetime").timedelta(days=1)
+        return resultado
+
     @staticmethod
     def producao_periodo(
         connection: Connection,

@@ -130,13 +130,28 @@ def montar_series_grafico_produtividade(dados):
     return series, cores
 
 
+def adicionar_series_categorias(series, dados_categorias):
+    cores = ["#db2777", "#7c3aed", "#0891b2", "#ea580c", "#4d7c0f", "#64748b"]
+    for indice, (produto, pacote) in enumerate(ProdutividadeCalculos.CATEGORIAS_PRODUTO):
+        chave = f"{produto}|{pacote}"
+        cor = cores[indice % len(cores)]
+        for tipo, prefixo, estilo in (("Produção", "Produção", "solid"), ("Meta", "Meta", "dashed")):
+            campo = f"{prefixo} {chave}"
+            series.append({
+                "type": "line", "name": f"{produto} {pacote} — {tipo}",
+                "data": [{"value": [dia, float(valores.get(campo, 0.0))]} for dia, valores in dados_categorias.items()],
+                "encode": {"x": 0, "y": 1}, "symbol": "none",
+                "lineStyle": {"color": cor, "width": 1.6 if tipo == "Produção" else 1.2, "type": estilo, "opacity": 0.9 if tipo == "Produção" else 0.65},
+            })
+
+
 class Produtividade:
     def __init__(self):
         self.constructor = Constructor()
         self.database_service = DatabaseService()
         self.database_service.preencher_calendario_mes_atual()
         self.config = self.carregar_config()
-        self.META_MENSAL = float(self.config["meta_mensal"])
+        self.META_MENSAL = float(self.config.get("meta_mensal", sum(self.config.get("meta_produtos_mensal", {}).values())))
         self.atualizar_metas_semanais()
         self.config = self.carregar_config()
 
@@ -185,56 +200,32 @@ class Produtividade:
             return ProdutividadeCalculos.producao_mes_atual(connection)
 
     def atualizar_metas_semanais(self) -> tuple[list[float], list[float]]:
+        """Atualiza as metas semanais por categoria sem sobrescrevê-las com o total agregado."""
+        from App.Templates.configuracao import Configuracao
+
         referencia = date.today()
-        semanas = self.database_service.semanas_mes(referencia)
-        metas_originais_calculadas = ProdutividadeCalculos.metas_semanais_originais(
-            meta_mensal=self.META_MENSAL,
-            semanas=semanas,
-        )
+        config_path = Path(__file__).resolve().parents[1] / "Json" / "Config.json"
+        config = self.carregar_config()
+        categorias = ProdutividadeCalculos.CATEGORIAS_PRODUTO
+        metas_individuais = config.get("meta_produtos_mensal", {})
+        chaves_esperadas = {f"{produto}|{pacote}" for produto, pacote in categorias}
 
-        database_path = (
-            Path(__file__).resolve().parents[1]
-            / "Database"
-            / "quallimetrics.db"
-        )
-
-        with sqlite3.connect(database_path) as connection:
-            producoes_semanais = ProdutividadeCalculos.producao_por_semanas(
-                connection,
-                semanas,
+        # Configurações antigas ainda sem as seis metas individuais permanecem intactas.
+        if not chaves_esperadas.issubset(metas_individuais):
+            return (
+                [float(valor) for valor in config.get("meta_semanal_0", [])],
+                [float(valor) for valor in config.get("meta_semanal", [])],
             )
 
-        config_path = Path(__file__).resolve().parents[1] / "Json" / "Config.json"
-        with config_path.open("r", encoding="utf-8") as config_file:
-            config = json.load(config_file)
-
-        mes_atual = referencia.strftime("%Y-%m")
-        metas_originais_salvas = config.get("meta_semanal_0", [])
-
-        mesmo_mes = (
-            config.get("ano_mes_calendario") == mes_atual
-            and len(metas_originais_salvas) == len(semanas)
-            and len(config.get("meta_semanal", [])) == len(semanas)
-        )
-        recalcular_historico = int(config.get("versao_calculo_metas_semanais", 0)) < 2
-        metas_originais, metas_ajustadas = ProdutividadeCalculos.recalcular_metas_semanais(
-            self.META_MENSAL,
-            semanas,
-            metas_originais_salvas if mesmo_mes else [],
-            config.get("meta_semanal", []) if mesmo_mes else [],
-            producoes_semanais,
-            referencia,
-            recalcular_historico=recalcular_historico,
-        )
-
-        config["meta_semanal_0"] = metas_originais
-        config["versao_calculo_metas_semanais"] = 2
-        config["meta_semanal"] = metas_ajustadas
-
+        Configuracao.atualizar_metas_semanais(config, referencia)
         with config_path.open("w", encoding="utf-8") as config_file:
             json.dump(config, config_file, ensure_ascii=False, indent=4)
+            config_file.write("\n")
 
-        return metas_originais, metas_ajustadas
+        return (
+            [float(valor) for valor in config.get("meta_semanal_0", [])],
+            [float(valor) for valor in config.get("meta_semanal", [])],
+        )
 
     def produtividade_mensal(self, tab):
         producao_mes = self.producao_mes_atual()
@@ -409,6 +400,12 @@ class Produtividade:
             )
 
         series, cores_produtos = montar_series_grafico_produtividade(dados)
+        with sqlite3.connect(database_path) as connection:
+            dados_categorias = ProdutividadeCalculos.dados_grafico_categorias(
+                connection, inicio_mes, ultimo_dia, dias_uteis,
+                self.config.get("meta_produtos_mensal", {}),
+            )
+        adicionar_series_categorias(series, dados_categorias)
         limite_y = max(
             [
                 float(linha[chave])
@@ -799,6 +796,16 @@ class Produtividade:
             )
 
         series, cores_produtos = montar_series_grafico_produtividade(dados)
+        metas_semanais_categoria = self.config.get("meta_semanal_produtos", {})
+        metas_semanais_grafico = {
+            chave: valores[indice_semana] if indice_semana < len(valores) else 0.0
+            for chave, valores in metas_semanais_categoria.items()
+        }
+        with sqlite3.connect(database_path) as connection:
+            dados_categorias = ProdutividadeCalculos.dados_grafico_categorias(
+                connection, inicio, fim, dias_uteis, metas_semanais_grafico,
+            )
+        adicionar_series_categorias(series, dados_categorias)
         st.echarts_chart(
             {
                 "legend": {"show": False},

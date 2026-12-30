@@ -220,7 +220,7 @@ class Produtividade:
         Configuracao.atualizar_metas_semanais(config, referencia)
         with config_path.open("w", encoding="utf-8") as config_file:
             json.dump(config, config_file, ensure_ascii=False, indent=4)
-            config_file.write("\\n")
+            config_file.write("\n")
 
         return (
             [float(valor) for valor in config.get("meta_semanal_0", [])],

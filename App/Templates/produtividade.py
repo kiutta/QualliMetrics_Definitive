@@ -698,15 +698,55 @@ class Produtividade:
                     else 0.0
                 )
 
+                metas_por_produto = self.config.get("meta_semanal_produtos", {})
+                database_path = (
+                    Path(__file__).resolve().parents[1]
+                    / "Database"
+                    / "quallimetrics.db"
+                )
+                inicio_semana = min(dia["data"] for dia in semana)
+                fim_semana = max(dia["data"] for dia in semana)
+                with sqlite3.connect(database_path) as connection:
+                    producoes_por_produto = connection.execute(
+                        """
+                        SELECT Produto, Tipo_Pacote, COALESCE(SUM(Producao), 0)
+                        FROM Producao
+                        WHERE date(Data) BETWEEN date(?) AND date(?)
+                        GROUP BY Produto, Tipo_Pacote
+                        """,
+                        (inicio_semana.isoformat(), fim_semana.isoformat()),
+                    ).fetchall()
+
+                producao_por_categoria = {
+                    f"{produto}|{pacote}": float(quantidade or 0)
+                    for produto, pacote, quantidade in producoes_por_produto
+                }
+                linhas_hover = []
+                for produto, pacote in ProdutividadeCalculos.CATEGORIAS_PRODUTO:
+                    chave = f"{produto}|{pacote}"
+                    metas_categoria = metas_por_produto.get(chave, [])
+                    meta_categoria = (
+                        float(metas_categoria[indice_semana])
+                        if indice_semana < len(metas_categoria)
+                        else 0.0
+                    )
+                    produzido_categoria = producao_por_categoria.get(chave, 0.0)
+                    percentual_categoria = (
+                        produzido_categoria / meta_categoria * 100
+                        if meta_categoria > 0
+                        else 0.0
+                    )
+                    linhas_hover.append(
+                        f"{produto} {pacote} — Meta: {meta_categoria:,.0f}; "
+                        f"produzido: {produzido_categoria:,.0f}; "
+                        f"{percentual_categoria:.2f}%"
+                    )
+
                 self.constructor.indicator_card(
                     titulo="Meta semanal",
                     valor=f"{meta_semanal:,.0f}".replace(",", "."),
                     delta=producao_semana,
-                    hover=(
-                        f"Meta anterior: {meta_anterior:,.0f}\n"
-                        f"Meta nova: {meta_semanal:,.0f}\n"
-                        f"Variação: {diferenca_meta_percentual:+.1f}%"
-                    ).replace(",", "."),
+                    hover="\\n".join(linhas_hover).replace(",", "."),
                     key="meta_semanal_card",
                 )
 

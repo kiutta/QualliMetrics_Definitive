@@ -746,7 +746,7 @@ class Produtividade:
                     titulo="Meta semanal",
                     valor=f"{meta_semanal:,.0f}".replace(",", "."),
                     delta=producao_semana,
-                    hover="\\n".join(linhas_hover).replace(",", "."),
+                    hover="\n".join(linhas_hover).replace(",", "."),
                     key="meta_semanal_card",
                 )
 

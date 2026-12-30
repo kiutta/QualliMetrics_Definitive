@@ -52,7 +52,7 @@ class Constructor:
                         left: 50%;
                         transform: translateX(-50%);
                         width: max-content;
-                        max-width: 280px;
+                        max-width: 360px;
                         padding: 8px 10px;
                         border: 1px solid rgba(128, 128, 128, 0.35);
                         border-radius: 8px;
@@ -60,7 +60,7 @@ class Constructor:
                         color: var(--st-text-color);
                         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
                         font-size: 13px;
-                        line-height: 1.35;
+                        line-height: 1.9;
                         white-space: pre-line;
                         pointer-events: none;
                     }}

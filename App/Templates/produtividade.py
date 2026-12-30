@@ -275,7 +275,10 @@ class Produtividade:
                 self.constructor.indicator_card(
                     titulo="Meta mensal",
                     valor=meta_formatada,
-                    delta=producao_mes,
+                    delta=(
+                        f"{producao_mes:,.0f}".replace(",", ".")
+                        + f" · {percentual_meta:.1f}% da meta"
+                    ),
                     hover=(
                         f"Produzido: {producao_mes:,.0f} de {meta_formatada} "
                         f"({percentual_meta:.1f}% da meta mensal)."
@@ -405,7 +408,6 @@ class Produtividade:
                 connection, inicio_mes, ultimo_dia, dias_uteis,
                 self.config.get("meta_produtos_mensal", {}),
             )
-        adicionar_series_categorias(series, dados_categorias)
         limite_y = max(
             [
                 float(linha[chave])

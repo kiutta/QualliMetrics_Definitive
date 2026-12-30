@@ -114,64 +114,49 @@ class Configuracao:
     def renderizar_planejamento(self):
         with st.container(border=True):
             st.subheader("Planejamento de produção")
+            categorias = ProdutividadeCalculos.CATEGORIAS_PRODUTO
+            metas_salvas = self.config.get("meta_produtos_mensal", {})
             with st.form("config_planejamento_form"):
-                coluna_meta, coluna_horas = st.columns(2)
-                with coluna_meta:
-                    meta_mensal = st.number_input(
-                        "Meta mensal (peças)",
-                        min_value=1.0,
-                        value=float(self.config.get("meta_mensal", 1)),
-                        step=1000.0,
-                        key="config_meta_mensal",
-                    )
+                st.markdown("**Metas mensais por produto e pacote**")
+                colunas = st.columns(3)
+                metas = {}
+                for indice, (produto, pacote) in enumerate(categorias):
+                    chave = f"{produto}|{pacote}"
+                    with colunas[indice % 3]:
+                        metas[chave] = st.number_input(
+                            f"{produto} — {pacote}", min_value=0.0,
+                            value=float(metas_salvas.get(chave, 0.0)), step=100.0,
+                            key=f"config_meta_{produto}_{pacote.replace('/', '')}",
+                        )
+                meta_mensal = sum(metas.values())
+                st.metric("Meta mensal total", f"{meta_mensal:,.0f}".replace(",", "."))
+                if not metas_salvas:
+                    st.info("As metas anteriores eram agregadas. Defina as seis metas; os valores antigos não serão distribuídos automaticamente.")
+                coluna_horas, coluna_amostra = st.columns(2)
                 with coluna_horas:
-                    horas = st.number_input(
-                        "Tempo padrão diário (horas)",
-                        min_value=0.1,
-                        max_value=24.0,
-                        value=float(self.config.get("horas_planejadas_dia", 8)),
-                        step=0.25,
-                        key="config_horas_diarias",
-                    )
-                coluna_m1, coluna_m2, coluna_amostra = st.columns(3)
-                with coluna_m1:
-                    capacidade_m1 = st.number_input(
-                        "Velocidade M1 (peças/hora)",
-                        min_value=0.1,
-                        value=float(self.config.get("capacidade_M1", 1)),
-                        step=1.0,
-                        key="config_capacidade_m1",
-                    )
-                with coluna_m2:
-                    capacidade_m2 = st.number_input(
-                        "Velocidade M2 (peças/hora)",
-                        min_value=0.1,
-                        value=float(self.config.get("capacidade_M2", 1)),
-                        step=1.0,
-                        key="config_capacidade_m2",
-                    )
+                    horas = st.number_input("Tempo padrão diário (horas)", min_value=0.1, max_value=24.0,
+                        value=float(self.config.get("horas_planejadas_dia", 8)), step=0.25, key="config_horas_diarias")
                 with coluna_amostra:
-                    tamanho_amostra = st.selectbox(
-                        "Tamanho da amostra CEP",
-                        options=list(range(2, 11)),
-                        index=list(range(2, 11)).index(
-                            int(self.config.get("tamanho_amostra", 5))
-                        ),
-                        key="config_tamanho_amostra",
-                    )
+                    tamanho_amostra = st.selectbox("Tamanho da amostra CEP", options=list(range(2, 11)),
+                        index=list(range(2, 11)).index(int(self.config.get("tamanho_amostra", 5))), key="config_tamanho_amostra")
+                coluna_m1, coluna_m2 = st.columns(2)
+                with coluna_m1:
+                    capacidade_m1 = st.number_input("Velocidade M1 (peças/hora)", min_value=0.1,
+                        value=float(self.config.get("capacidade_M1", 1)), step=1.0, key="config_capacidade_m1")
+                with coluna_m2:
+                    capacidade_m2 = st.number_input("Velocidade M2 (peças/hora)", min_value=0.1,
+                        value=float(self.config.get("capacidade_M2", 1)), step=1.0, key="config_capacidade_m2")
                 salvar = st.form_submit_button("Salvar planejamento")
-
             if salvar:
                 novo_config = dict(self.config)
-                novo_config.update(
-                    {
-                        "meta_mensal": float(meta_mensal),
-                        "horas_planejadas_dia": float(horas),
-                        "capacidade_M1": float(capacidade_m1),
-                        "capacidade_M2": float(capacidade_m2),
-                        "tamanho_amostra": int(tamanho_amostra),
-                    }
-                )
+                novo_config.update({
+                    "meta_produtos_mensal": {chave: float(valor) for chave, valor in metas.items()},
+                    "meta_mensal": float(meta_mensal),
+                    "horas_planejadas_dia": float(horas),
+                    "capacidade_M1": float(capacidade_m1),
+                    "capacidade_M2": float(capacidade_m2),
+                    "tamanho_amostra": int(tamanho_amostra),
+                })
                 self.atualizar_metas_semanais(novo_config, date.today())
                 self.salvar_json(self.config_path, novo_config)
                 self.config = novo_config
@@ -182,39 +167,28 @@ class Configuracao:
         database_service = DatabaseService()
         database_service.preencher_calendario_mes_atual(referencia)
         semanas = database_service.semanas_mes(referencia)
-        metas_anteriores = config.get("meta_semanal_0", [])
-        recalcular_historico = int(config.get("versao_calculo_metas_semanais", 0)) < 2
-        if (
-            config.get("ano_mes_calendario") == referencia.strftime("%Y-%m")
-            and len(metas_anteriores) == len(semanas)
-        ):
-            metas = ProdutividadeCalculos.metas_semanais_com_historico(
-                float(config["meta_mensal"]),
-                semanas,
-                [float(valor) for valor in metas_anteriores],
-                referencia,
-            )
-        else:
-            metas = ProdutividadeCalculos.metas_semanais_originais(
-                float(config["meta_mensal"]),
-                semanas,
-            )
-
+        mes = referencia.strftime("%Y-%m")
+        mesmo_mes = config.get("ano_mes_calendario") == mes
+        metas_mensais = config.get("meta_produtos_mensal", {})
+        bases, ajustadas = {}, {}
         with database_service.conectar() as connection:
-            producoes = ProdutividadeCalculos.producao_por_semanas(connection, semanas)
-        metas, metas_ajustadas = ProdutividadeCalculos.recalcular_metas_semanais(
-            float(config["meta_mensal"]),
-            semanas,
-            metas_anteriores if config.get("ano_mes_calendario") == referencia.strftime("%Y-%m") else [],
-            config.get("meta_semanal", []) if config.get("ano_mes_calendario") == referencia.strftime("%Y-%m") else [],
-            producoes,
-            referencia,
-            recalcular_historico=recalcular_historico,
-        )
-        config["meta_semanal_0"] = metas
-        config["versao_calculo_metas_semanais"] = 2
-        config["meta_semanal"] = metas_ajustadas
-        config["ano_mes_calendario"] = referencia.strftime("%Y-%m")
+            for produto, pacote in ProdutividadeCalculos.CATEGORIAS_PRODUTO:
+                chave = f"{produto}|{pacote}"
+                meta = float(metas_mensais.get(chave, 0.0))
+                base_ant = config.get("meta_semanal_produtos_0", {}).get(chave, []) if mesmo_mes else []
+                ajust_ant = config.get("meta_semanal_produtos", {}).get(chave, []) if mesmo_mes else []
+                producoes = ProdutividadeCalculos.producao_por_semanas_categoria(connection, semanas, produto, pacote)
+                base, ajustada = ProdutividadeCalculos.recalcular_metas_semanais(
+                    meta, semanas, base_ant, ajust_ant, producoes, referencia,
+                    recalcular_historico=not mesmo_mes or int(config.get("versao_calculo_metas_semanais", 0)) < 3,
+                )
+                bases[chave], ajustadas[chave] = base, ajustada
+        config["meta_semanal_produtos_0"] = bases
+        config["meta_semanal_produtos"] = ajustadas
+        config["meta_semanal_0"] = [sum(bases[k][i] for k in bases) for i in range(len(semanas))]
+        config["meta_semanal"] = [sum(ajustadas[k][i] for k in ajustadas) for i in range(len(semanas))]
+        config["versao_calculo_metas_semanais"] = 3
+        config["ano_mes_calendario"] = mes
 
     def renderizar_motivos_parada(self):
         with st.container(border=True):

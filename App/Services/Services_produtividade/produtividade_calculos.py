@@ -3,13 +3,14 @@ from sqlite3 import Connection
 
 
 class ProdutividadeCalculos:
+    # Cada combinação representa uma meta independente de produto e pacote.
     CATEGORIAS_PRODUTO = (
-        ("Black", "C/7"),
         ("Black", "C/30"),
-        ("Big", "C/7"),
         ("Big", "C/30"),
         ("80x60", "C/7"),
         ("80x60", "C/30"),
+        ("60x60", "C/7"),
+        ("60x60", "C/30"),
     )
 
     @staticmethod
@@ -42,7 +43,9 @@ class ProdutividadeCalculos:
         for data_sql, produto, pacote, quantidade in rows:
             chave = f"{produto}|{pacote}"
             if chave in acumulados:
-                por_dia[(str(data_sql), chave)] = float(quantidade or 0)
+                por_dia[(str(data_sql), chave)] = (
+                    por_dia.get((str(data_sql), chave), 0.0) + float(quantidade or 0)
+                )
         resultado = {}
         total_dias_uteis = len(dias_uteis)
         data_atual = data_inicio

@@ -325,7 +325,7 @@ class Produtividade:
                         f"{producao_mes:,.0f}".replace(",", ".")
                         + f" · {percentual_meta:.1f}% da meta"
                     ),
-                    hover="\\n".join(linhas_hover_mensal).replace(",", "."),
+                    hover="\n".join(linhas_hover_mensal).replace(",", "."),
                     key="meta_mensal_card",
                 )
 

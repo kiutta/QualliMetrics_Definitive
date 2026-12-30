@@ -290,10 +290,10 @@ class Produtividade:
                 with sqlite3.connect(database_path) as connection:
                     producoes_mensais_produto = connection.execute(
                         """
-                        SELECT Produto, Tipo_Pacote, COALESCE(SUM(Producao), 0)
+                        SELECT TRIM(Produto), TRIM(Tipo_Pacote), COALESCE(SUM(Producao), 0)
                         FROM Producao
                         WHERE date(Data) >= date(?) AND date(Data) < date(?)
-                        GROUP BY Produto, Tipo_Pacote
+                        GROUP BY TRIM(Produto), TRIM(Tipo_Pacote)
                         """,
                         (inicio_mes.isoformat(), inicio_proximo_mes.isoformat()),
                     ).fetchall()
@@ -752,10 +752,10 @@ class Produtividade:
                 with sqlite3.connect(database_path) as connection:
                     producoes_por_produto = connection.execute(
                         """
-                        SELECT Produto, Tipo_Pacote, COALESCE(SUM(Producao), 0)
+                        SELECT TRIM(Produto), TRIM(Tipo_Pacote), COALESCE(SUM(Producao), 0)
                         FROM Producao
                         WHERE date(Data) BETWEEN date(?) AND date(?)
-                        GROUP BY Produto, Tipo_Pacote
+                        GROUP BY TRIM(Produto), TRIM(Tipo_Pacote)
                         """,
                         (inicio_semana.isoformat(), fim_semana.isoformat()),
                     ).fetchall()

@@ -56,9 +56,12 @@ class Constructor:
                         padding: 8px 10px;
                         border: 1px solid rgba(128, 128, 128, 0.35);
                         border-radius: 8px;
-                        background: var(--st-secondary-background-color);
+                        background-color: var(--st-background-color, #ffffff) !important;
+                        background-image: none !important;
+                        opacity: 1 !important;
                         color: var(--st-text-color);
-                        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+                        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+                        isolation: isolate;
                         font-size: 13px;
                         line-height: 1.9;
                         white-space: pre-line;

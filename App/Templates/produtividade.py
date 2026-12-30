@@ -200,56 +200,32 @@ class Produtividade:
             return ProdutividadeCalculos.producao_mes_atual(connection)
 
     def atualizar_metas_semanais(self) -> tuple[list[float], list[float]]:
+        """Atualiza as metas semanais por categoria sem sobrescrevê-las com o total agregado."""
+        from App.Templates.configuracao import Configuracao
+
         referencia = date.today()
-        semanas = self.database_service.semanas_mes(referencia)
-        metas_originais_calculadas = ProdutividadeCalculos.metas_semanais_originais(
-            meta_mensal=self.META_MENSAL,
-            semanas=semanas,
-        )
+        config_path = Path(__file__).resolve().parents[1] / "Json" / "Config.json"
+        config = self.carregar_config()
+        categorias = ProdutividadeCalculos.CATEGORIAS_PRODUTO
+        metas_individuais = config.get("meta_produtos_mensal", {})
+        chaves_esperadas = {f"{produto}|{pacote}" for produto, pacote in categorias}
 
-        database_path = (
-            Path(__file__).resolve().parents[1]
-            / "Database"
-            / "quallimetrics.db"
-        )
-
-        with sqlite3.connect(database_path) as connection:
-            producoes_semanais = ProdutividadeCalculos.producao_por_semanas(
-                connection,
-                semanas,
+        # Configurações antigas ainda sem as seis metas individuais permanecem intactas.
+        if not chaves_esperadas.issubset(metas_individuais):
+            return (
+                [float(valor) for valor in config.get("meta_semanal_0", [])],
+                [float(valor) for valor in config.get("meta_semanal", [])],
             )
 
-        config_path = Path(__file__).resolve().parents[1] / "Json" / "Config.json"
-        with config_path.open("r", encoding="utf-8") as config_file:
-            config = json.load(config_file)
-
-        mes_atual = referencia.strftime("%Y-%m")
-        metas_originais_salvas = config.get("meta_semanal_0", [])
-
-        mesmo_mes = (
-            config.get("ano_mes_calendario") == mes_atual
-            and len(metas_originais_salvas) == len(semanas)
-            and len(config.get("meta_semanal", [])) == len(semanas)
-        )
-        recalcular_historico = int(config.get("versao_calculo_metas_semanais", 0)) < 2
-        metas_originais, metas_ajustadas = ProdutividadeCalculos.recalcular_metas_semanais(
-            self.META_MENSAL,
-            semanas,
-            metas_originais_salvas if mesmo_mes else [],
-            config.get("meta_semanal", []) if mesmo_mes else [],
-            producoes_semanais,
-            referencia,
-            recalcular_historico=recalcular_historico,
-        )
-
-        config["meta_semanal_0"] = metas_originais
-        config["versao_calculo_metas_semanais"] = 2
-        config["meta_semanal"] = metas_ajustadas
-
+        Configuracao.atualizar_metas_semanais(config, referencia)
         with config_path.open("w", encoding="utf-8") as config_file:
             json.dump(config, config_file, ensure_ascii=False, indent=4)
+            config_file.write("\\n")
 
-        return metas_originais, metas_ajustadas
+        return (
+            [float(valor) for valor in config.get("meta_semanal_0", [])],
+            [float(valor) for valor in config.get("meta_semanal", [])],
+        )
 
     def produtividade_mensal(self, tab):
         producao_mes = self.producao_mes_atual()

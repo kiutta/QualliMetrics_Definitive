@@ -43,11 +43,15 @@ class Constructor:
                     <style>
                     .st-key-{key} {{
                         position: relative;
+                        isolation: isolate;
+                    }}
+                    .st-key-{key}:hover {{
+                        z-index: 999999;
                     }}
                     .st-key-{key}:hover::after {{
                         content: "{hover_text}";
                         position: absolute;
-                        z-index: 1000;
+                        z-index: 999999;
                         top: calc(100% + 8px);
                         left: 50%;
                         transform: translateX(-50%);
@@ -56,9 +60,12 @@ class Constructor:
                         padding: 8px 10px;
                         border: 1px solid rgba(128, 128, 128, 0.35);
                         border-radius: 8px;
-                        background-color: var(--st-background-color, #ffffff) !important;
+                        background: var(--secondary-background-color, #ffffff) !important;
+                        background-color: var(--secondary-background-color, #ffffff) !important;
                         background-image: none !important;
                         opacity: 1 !important;
+                        backdrop-filter: none !important;
+                        -webkit-backdrop-filter: none !important;
                         color: var(--st-text-color);
                         box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
                         isolation: isolate;

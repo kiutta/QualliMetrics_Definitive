@@ -272,6 +272,52 @@ class Produtividade:
             with card1:
                 meta_formatada = f"{self.META_MENSAL:,.0f}".replace(",", ".")
 
+                metas_mensais_produto = self.config.get("meta_produtos_mensal", {})
+                inicio_mes = referencia.replace(day=1)
+                if referencia.month == 12:
+                    inicio_proximo_mes = referencia.replace(
+                        year=referencia.year + 1, month=1, day=1
+                    )
+                else:
+                    inicio_proximo_mes = referencia.replace(
+                        month=referencia.month + 1, day=1
+                    )
+                database_path = (
+                    Path(__file__).resolve().parents[1]
+                    / "Database"
+                    / "quallimetrics.db"
+                )
+                with sqlite3.connect(database_path) as connection:
+                    producoes_mensais_produto = connection.execute(
+                        """
+                        SELECT Produto, Tipo_Pacote, COALESCE(SUM(Producao), 0)
+                        FROM Producao
+                        WHERE date(Data) >= date(?) AND date(Data) < date(?)
+                        GROUP BY Produto, Tipo_Pacote
+                        """,
+                        (inicio_mes.isoformat(), inicio_proximo_mes.isoformat()),
+                    ).fetchall()
+
+                producao_mensal_por_categoria = {
+                    f"{produto}|{pacote}": float(quantidade or 0)
+                    for produto, pacote, quantidade in producoes_mensais_produto
+                }
+                linhas_hover_mensal = []
+                for produto, pacote in ProdutividadeCalculos.CATEGORIAS_PRODUTO:
+                    chave = f"{produto}|{pacote}"
+                    meta_categoria = float(metas_mensais_produto.get(chave, 0.0))
+                    produzido_categoria = producao_mensal_por_categoria.get(chave, 0.0)
+                    percentual_categoria = (
+                        produzido_categoria / meta_categoria * 100
+                        if meta_categoria > 0
+                        else 0.0
+                    )
+                    linhas_hover_mensal.append(
+                        f"{produto} {pacote} — Meta: {meta_categoria:,.0f}; "
+                        f"produzido: {produzido_categoria:,.0f}; "
+                        f"{percentual_categoria:.2f}%"
+                    )
+
                 self.constructor.indicator_card(
                     titulo="Meta mensal",
                     valor=meta_formatada,
@@ -279,10 +325,7 @@ class Produtividade:
                         f"{producao_mes:,.0f}".replace(",", ".")
                         + f" · {percentual_meta:.1f}% da meta"
                     ),
-                    hover=(
-                        f"Produzido: {producao_mes:,.0f} de {meta_formatada} "
-                        f"({percentual_meta:.1f}% da meta mensal)."
-                    ).replace(",", "."),
+                    hover="\\n".join(linhas_hover_mensal).replace(",", "."),
                     key="meta_mensal_card",
                 )
 

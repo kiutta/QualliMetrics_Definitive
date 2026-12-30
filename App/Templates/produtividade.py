@@ -130,13 +130,28 @@ def montar_series_grafico_produtividade(dados):
     return series, cores
 
 
+def adicionar_series_categorias(series, dados_categorias):
+    cores = ["#db2777", "#7c3aed", "#0891b2", "#ea580c", "#4d7c0f", "#64748b"]
+    for indice, (produto, pacote) in enumerate(ProdutividadeCalculos.CATEGORIAS_PRODUTO):
+        chave = f"{produto}|{pacote}"
+        cor = cores[indice % len(cores)]
+        for tipo, prefixo, estilo in (("Produção", "Produção", "solid"), ("Meta", "Meta", "dashed")):
+            campo = f"{prefixo} {chave}"
+            series.append({
+                "type": "line", "name": f"{produto} {pacote} — {tipo}",
+                "data": [{"value": [dia, float(valores.get(campo, 0.0))]} for dia, valores in dados_categorias.items()],
+                "encode": {"x": 0, "y": 1}, "symbol": "none",
+                "lineStyle": {"color": cor, "width": 1.6 if tipo == "Produção" else 1.2, "type": estilo, "opacity": 0.9 if tipo == "Produção" else 0.65},
+            })
+
+
 class Produtividade:
     def __init__(self):
         self.constructor = Constructor()
         self.database_service = DatabaseService()
         self.database_service.preencher_calendario_mes_atual()
         self.config = self.carregar_config()
-        self.META_MENSAL = float(self.config["meta_mensal"])
+        self.META_MENSAL = float(self.config.get("meta_mensal", sum(self.config.get("meta_produtos_mensal", {}).values())))
         self.atualizar_metas_semanais()
         self.config = self.carregar_config()
 
@@ -409,6 +424,12 @@ class Produtividade:
             )
 
         series, cores_produtos = montar_series_grafico_produtividade(dados)
+        with sqlite3.connect(database_path) as connection:
+            dados_categorias = ProdutividadeCalculos.dados_grafico_categorias(
+                connection, inicio_mes, ultimo_dia, dias_uteis,
+                self.config.get("meta_produtos_mensal", {}),
+            )
+        adicionar_series_categorias(series, dados_categorias)
         limite_y = max(
             [
                 float(linha[chave])
@@ -799,6 +820,16 @@ class Produtividade:
             )
 
         series, cores_produtos = montar_series_grafico_produtividade(dados)
+        metas_semanais_categoria = self.config.get("meta_semanal_produtos", {})
+        metas_semanais_grafico = {
+            chave: valores[indice_semana] if indice_semana < len(valores) else 0.0
+            for chave, valores in metas_semanais_categoria.items()
+        }
+        with sqlite3.connect(database_path) as connection:
+            dados_categorias = ProdutividadeCalculos.dados_grafico_categorias(
+                connection, inicio, fim, dias_uteis, metas_semanais_grafico,
+            )
+        adicionar_series_categorias(series, dados_categorias)
         st.echarts_chart(
             {
                 "legend": {"show": False},
